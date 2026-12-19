@@ -13,7 +13,6 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends \
     gcc \
     libpq-dev \
-    netcat-traditional \
     && rm -rf /var/lib/apt/lists/*
 
 # Install python dependencies
@@ -33,4 +32,4 @@ EXPOSE 8080
 ENTRYPOINT ["/app/entrypoint.sh"]
 
 # Default command to start the server (Render will bind to $PORT natively)
-CMD sh -c "gunicorn taskmates.wsgi:application --bind 0.0.0.0:${PORT:-8080}"
+CMD sh -c "gunicorn kaamsathi.wsgi:application --bind 0.0.0.0:${PORT:-8080}"

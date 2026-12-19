@@ -4,10 +4,7 @@ from django import forms
 from django.db.models import Q
 
 from services.models import Category, ServiceListing
-from .models import (
-    ProviderProfile,
-    ProviderServiceDocument,
-)
+from .models import ProviderProfile
 from .validators import validate_profile_image, validate_verification_document
 
 
@@ -40,7 +37,6 @@ class ProviderProfileForm(forms.ModelForm):
             'professional_title',
             'city',
             'profile_photo',
-            'company_name',
             'offered_services',
         )
         widgets = {
@@ -57,10 +53,6 @@ class ProviderProfileForm(forms.ModelForm):
             'profile_photo': forms.ClearableFileInput(attrs={
                 'class': 'form-control',
                 'accept': '.jpg,.jpeg,.png',
-            }),
-            'company_name': forms.TextInput(attrs={
-                'class': 'form-control',
-                'placeholder': 'Business name (optional)',
             }),
         }
 
@@ -190,7 +182,6 @@ class ProviderProfileForm(forms.ModelForm):
             'offered_services',
             'city',
             'profile_photo',
-            'company_name',
         ]
         for index in range(len(raw_names)):
             ordered_fields.append(f'custom_service_document_{index}')

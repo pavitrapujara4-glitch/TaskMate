@@ -3,22 +3,29 @@ __pycache__/
 *.pyc
 venv/
 env/
+.venv/
 .env
+.env.*
+!.env.example
+.pytest_cache/
+.coverage
 
 # Django
-db.sqlite3
+*.sqlite3
+*.sqlite3-*
+*.dump
+*.sql.gz
 staticfiles/
 media/
 private-media/
 backups/
 *.log
 
-# Docker
-.dockerignore
-taskmate_provider_photos_15/
+# Local data and development utilities
+*_provider_photos_15/
 create_additional_providers.py
 create_test_providers.py
 .DS_Store
 .AppleDouble
-taskmate_backup.dump
-taskmate_media_backup.zip
+*_media_backup.zip
+.local-recovery/

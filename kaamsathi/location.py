@@ -6,6 +6,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 
+EARTH_RADIUS_KM = 6371
+
+
 def coordinates(lat, lon):
     try:
         lat, lon = Decimal(str(lat)), Decimal(str(lon))
@@ -25,9 +28,15 @@ def point(record):
 
 
 def calculate_distance(lat1, lon1, lat2, lon2):
-    a, b, c, d = map(radians, map(float, (lat1, lon1, lat2, lon2)))
-    h = sin((c-a)/2)**2 + cos(a)*cos(c)*sin((d-b)/2)**2
-    return round(12742 * asin(sqrt(min(1, max(0, h)))), 2)
+    """Straight-line kilometres on a spherical Earth, rounded to two decimals."""
+    lat1, lon1, lat2, lon2 = map(radians, map(float, (lat1, lon1, lat2, lon2)))
+    haversine = (
+        sin((lat2 - lat1) / 2) ** 2
+        + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2
+    )
+    # Floating-point error near antipodal points can push the value above 1.
+    angle = 2 * asin(sqrt(min(1, max(0, haversine))))
+    return round(EARTH_RADIUS_KM * angle, 2)
 
 
 def location_data(data):
@@ -76,6 +85,11 @@ def provider_marker(profile, service, origin):
         profile.distance_km = calculate_distance(*origin, *pin)
         profile.outside_radius = bool(profile.service_radius_km and
                                       profile.distance_km > profile.service_radius_km)
-    return dict(id=profile.user_id, area=profile.service_area or profile.city, point=pin, distance=profile.distance_km,
-                name=profile.user.get_full_name() or profile.user.username,
-                url=reverse('provider_detail', args=[service.pk, profile.user_id]))
+    return {
+        'id': profile.user_id,
+        'area': profile.service_area or profile.city,
+        'point': pin,
+        'distance': profile.distance_km,
+        'name': profile.user.get_full_name() or profile.user.username,
+        'url': reverse('provider_detail', args=[service.pk, profile.user_id]),
+    }

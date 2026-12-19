@@ -58,26 +58,6 @@
     </div>
 </section>
 
-<section class="provider-panel mb-4" aria-labelledby="business-details-heading">
-    <h3 id="business-details-heading" class="provider-panel-title">Business information</h3>
-    {% if profile.company_logo %}
-        <img src="{{ profile.company_logo.url }}" alt="Company logo" class="mb-3" style="max-width:160px;max-height:100px;object-fit:contain;">
-    {% endif %}
-    <div class="row g-3">
-        <div class="col-md-6"><strong>Business name</strong><div class="provider-muted">{{ profile.company_name|default:"Not provided" }}</div></div>
-        <div class="col-md-6"><strong>Registration number</strong><div class="provider-muted">{{ profile.business_registration_number|default:"Not applicable" }}</div></div>
-        <div class="col-md-6"><strong>Business email</strong><div class="provider-muted">{{ profile.company_email|default:"Not provided" }}</div></div>
-        <div class="col-md-6"><strong>Business contact</strong><div class="provider-muted">{{ profile.company_phone_number|default:"Not provided" }}</div></div>
-        <div class="col-12"><strong>Business address</strong><div class="provider-muted">{{ profile.company_address|default:"Not provided" }}</div></div>
-        {% if profile.company_website %}
-            <div class="col-12"><strong>Website</strong><div><a href="{{ profile.company_website }}" target="_blank" rel="noopener">{{ profile.company_website }}</a></div></div>
-        {% endif %}
-        {% if profile.company_description %}
-            <div class="col-12"><strong>Business description</strong><div class="provider-muted">{{ profile.company_description|linebreaksbr }}</div></div>
-        {% endif %}
-    </div>
-</section>
-
 <section class="provider-panel mb-4" aria-labelledby="service-documents-heading">
     <h3 id="service-documents-heading" class="provider-panel-title">Services and supporting documents</h3>
     <div class="d-flex flex-wrap gap-2 mb-3" aria-label="Selected service categories">

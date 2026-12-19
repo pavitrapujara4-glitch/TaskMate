@@ -1,31 +1,29 @@
-
 import mimetypes
 import os
 from decimal import Decimal, InvalidOperation
 
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models import Avg, Count
 from django.http import FileResponse, Http404
-from django.shortcuts import render, get_object_or_404, redirect
-from django.contrib import messages
-from django.contrib.auth.decorators import login_required
-from django.views.decorators.http import require_POST
-from django.db import transaction
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import content_disposition_header
-from django.contrib.auth import get_user_model
-from django.urls import reverse
+from django.views.decorators.http import require_POST
 
-from customers.models import ServiceRequest, Review, Payment
+from customers.models import Payment, Review, ServiceRequest
 from notifications.models import Notification
+from kaamsathi.location import calculate_distance, location_data, point, save_location
 
-from taskmates.location import calculate_distance, location_data, point, save_location
-
+from .forms import AvailabilityForm, ProviderProfileForm
 from .models import (
     ProviderProfile,
     ProviderServiceDocument,
     ProviderVerificationDocument,
 )
-from .forms import AvailabilityForm, ProviderProfileForm
 
 
 def provider_is_authorized(user):
@@ -44,13 +42,31 @@ def provider_is_approved(user):
     ).exists()
 
 
-def provider_service_is_approved(user, service):
-    return ProviderServiceDocument.objects.filter(
-        provider__user=user,
+def _assigned_jobs(profile):
+    if profile.application_status != ProviderProfile.ApplicationStatus.APPROVED:
+        return ServiceRequest.objects.none()
+
+    return ServiceRequest.objects.filter(
+        servicer_id=profile.user_id,
+        service__provider_documents__provider=profile,
+        service__provider_documents__status=ProviderServiceDocument.Status.APPROVED,
+    ).order_by('-request_date')
+
+
+def _locked_job(provider, job_id, status):
+    # Lock only the assigned request. Approval must still hold for its service.
+    job = get_object_or_404(
+        ServiceRequest.objects.select_for_update(),
+        pk=job_id, servicer=provider, status=status,
+    )
+    if not ProviderServiceDocument.objects.filter(
+        provider__user=provider,
         provider__application_status=ProviderProfile.ApplicationStatus.APPROVED,
-        service=service,
+        service_id=job.service_id,
         status=ProviderServiceDocument.Status.APPROVED,
-    ).exists()
+    ).exists():
+        raise Http404
+    return job
 
 
 @login_required
@@ -58,15 +74,8 @@ def dashboard_view(request):
     if not provider_is_authorized(request.user):
         return redirect('home')
 
-    profile, _created = ProviderProfile.objects.get_or_create(user=request.user)
-    if provider_is_approved(request.user):
-        assigned_jobs = ServiceRequest.objects.filter(
-            servicer=request.user,
-            service__provider_documents__provider=profile,
-            service__provider_documents__status=ProviderServiceDocument.Status.APPROVED,
-        ).select_related('service', 'customer').order_by('-request_date')
-    else:
-        assigned_jobs = ServiceRequest.objects.none()
+    profile, _ = ProviderProfile.objects.get_or_create(user=request.user)
+    assigned_jobs = _assigned_jobs(profile).select_related('service', 'customer')
 
     reviews = Review.objects.filter(
         service_request__servicer=request.user
@@ -148,14 +157,14 @@ def dashboard_view(request):
         'profile_completion': profile_completion,
         'application_status': profile.get_application_status_display(),
     })
+
+
 @login_required
 def provider_profile_view(request):
     if not provider_is_authorized(request.user):
         return redirect('home')
 
-    profile, created = ProviderProfile.objects.get_or_create(
-        user=request.user
-    )
+    profile, _ = ProviderProfile.objects.get_or_create(user=request.user)
 
     return render(request, 'servicers/provider_profile.html', {
         'profile': profile,
@@ -167,26 +176,21 @@ def provider_profile_view(request):
         'page_subtitle': 'View your professional information and services.',
     })
 
+
 @login_required
 def provider_jobs_view(request):
     if not provider_is_authorized(request.user):
         return redirect('home')
 
-    profile, _created = ProviderProfile.objects.get_or_create(user=request.user)
-    application_approved = provider_is_approved(request.user)
-    if application_approved:
-        assigned_jobs = ServiceRequest.objects.filter(
-            servicer=request.user,
-            service__provider_documents__provider=profile,
-            service__provider_documents__status=ProviderServiceDocument.Status.APPROVED,
-        ).prefetch_related('payments').order_by('-request_date').distinct()
-    else:
-        assigned_jobs = ServiceRequest.objects.none()
+    profile, _ = ProviderProfile.objects.get_or_create(user=request.user)
+    application_approved = profile.application_status == ProviderProfile.ApplicationStatus.APPROVED
+    assigned_jobs = _assigned_jobs(profile).select_related('service', 'customer').prefetch_related('payments')
 
     provider_lat = request.user.latitude
     provider_lon = request.user.longitude
 
     for job in assigned_jobs:
+        # Consent allows a distance estimate before acceptance, never the precise pin.
         job.can_view_address = job.status == 'ACCEPTED'
         job.service_pin = point(job) if job.can_view_address and job.share_booking_location else None
         job.distance_from_customer = None
@@ -213,6 +217,7 @@ def provider_jobs_view(request):
         'page_title': 'Manage Bookings',
         'application_approved': application_approved,
     })
+
 
 @login_required
 def provider_reviews_view(request):
@@ -245,6 +250,7 @@ def provider_location_view(request):
         'radius': ProviderProfile.objects.filter(user=request.user).values_list('service_radius_km', flat=True).first(),
     })
 
+
 @login_required
 @require_POST
 @transaction.atomic
@@ -255,14 +261,7 @@ def send_quote(request, job_id):
         messages.info(request, 'Your application must be approved before managing bookings.')
         return redirect('provider_profile')
 
-    job = get_object_or_404(
-        ServiceRequest.objects.select_for_update(),
-        id=job_id,
-        status='PENDING',
-        servicer=request.user
-    )
-    if not provider_service_is_approved(request.user, job.service):
-        raise Http404
+    job = _locked_job(request.user, job_id, 'PENDING')
 
     try:
         amount = Decimal(request.POST.get('quote_amount', ''))
@@ -326,14 +325,7 @@ def complete_job(request, job_id):
         messages.info(request, 'Your application must be approved before managing bookings.')
         return redirect('provider_profile')
 
-    job = get_object_or_404(
-        ServiceRequest.objects.select_for_update(),
-        id=job_id,
-        servicer=request.user,
-        status='ACCEPTED'
-    )
-    if not provider_service_is_approved(request.user, job.service):
-        raise Http404
+    job = _locked_job(request.user, job_id, 'ACCEPTED')
 
     job.status = 'COMPLETED'
     job.save(update_fields=['status'])
@@ -394,12 +386,13 @@ def save_provider_location(request):
     messages.success(request, 'Your location has been saved successfully.')
     return redirect('provider_location')
 
+
 @login_required
 def edit_provider_profile(request):
     if not provider_is_authorized(request.user):
         return redirect('home')
 
-    profile, _created = ProviderProfile.objects.get_or_create(user=request.user)
+    profile, _ = ProviderProfile.objects.get_or_create(user=request.user)
     if profile.application_status == ProviderProfile.ApplicationStatus.PENDING:
         messages.info(request, 'Your application is under review and cannot be changed right now.')
         return redirect('provider_profile')

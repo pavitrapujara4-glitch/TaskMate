@@ -207,7 +207,7 @@ class SeedDemoUsersCommandTests(TestCase):
             self.assertEqual(user.location_address, profile.service_area)
             self.assertIn(profile.city, profile.service_area)
             self.assertTrue(profile.service_radius_km)
-            self.assertTrue(profile.company_name)
+            self.assertFalse(profile.company_name)
             for field in (profile.service_area, profile.professional_title, profile.bio, profile.skills):
                 self.assertNotRegex(field.lower(), r'demo|sample|local testing')
             self.assertFalse(profile.service_documents.exists())

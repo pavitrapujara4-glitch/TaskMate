@@ -18,7 +18,7 @@ class Migration(migrations.Migration):
             name='Payment',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('method', models.CharField(choices=[('ESEWA', 'eSewa'), ('KHALTI', 'Khalti'), ('CASH', 'Cash')], max_length=10)),
+                ('method', models.CharField(choices=[('CASH', 'Cash')], max_length=10)),
                 ('status', models.CharField(choices=[('PENDING', 'Pending'), ('INITIATED', 'Initiated'), ('COMPLETED', 'Completed'), ('FAILED', 'Failed'), ('CANCELLED', 'Cancelled')], default='PENDING', max_length=10)),
                 ('amount', models.DecimalField(decimal_places=2, editable=False, max_digits=10)),
                 ('currency', models.CharField(choices=[('NPR', 'Nepalese Rupee')], default='NPR', editable=False, max_length=3)),

@@ -41,7 +41,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-ROOT_URLCONF = 'taskmates.urls'
+ROOT_URLCONF = 'kaamsathi.urls'
 
 TEMPLATES = [
     {
@@ -59,7 +59,7 @@ TEMPLATES = [
     },
 ]
 
-WSGI_APPLICATION = 'taskmates.wsgi.application'
+WSGI_APPLICATION = 'kaamsathi.wsgi.application'
 
 DATABASES = {
     'default': dj_database_url.config(

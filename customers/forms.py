@@ -1,29 +1,11 @@
 from django import forms
 
+from users.forms import phone_number_field
 from users.models import User
 
 
 class CustomerProfileForm(forms.ModelForm):
-    phone_number = forms.RegexField(
-        regex=r'\A[0-9]{10}\Z',
-        required=False,
-        min_length=10,
-        max_length=10,
-        error_messages={
-            'invalid': 'Enter exactly 10 digits.',
-            'min_length': 'Enter exactly 10 digits.',
-            'max_length': 'Enter exactly 10 digits.',
-        },
-        widget=forms.TextInput(attrs={
-            'autocomplete': 'tel',
-            'inputmode': 'numeric',
-            'maxlength': '10',
-            'minlength': '10',
-            'pattern': '[0-9]{10}',
-            'placeholder': '10-digit phone number',
-        }),
-        label='Phone number',
-    )
+    phone_number = phone_number_field(required=False)
 
     class Meta:
         model = User

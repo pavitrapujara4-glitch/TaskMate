@@ -141,6 +141,11 @@ class ProviderVisibilityTests(TestCase):
         self.assertContains(approved_service_response, 'Visibility test category')
         self.assertContains(approved_service_response, 'Visibility test service')
 
+        self.profile.company_name = 'Legacy business'
+        self.profile.company_email = 'legacy@example.com'
+        self.profile.save(update_fields=['company_name', 'company_email'])
+        self.provider.email = 'personal@example.com'
+        self.provider.save(update_fields=['email'])
         provider_detail_response = self.client.get(
             reverse(
                 'provider_detail',
@@ -149,6 +154,9 @@ class ProviderVisibilityTests(TestCase):
         )
         self.assertEqual(provider_detail_response.status_code, 200)
         self.assertContains(provider_detail_response, 'Visibility test category')
+        self.assertContains(provider_detail_response, 'personal@example.com')
+        self.assertNotContains(provider_detail_response, 'legacy@example.com')
+        self.assertNotContains(provider_detail_response, 'Legacy business')
 
 
 class PaymentAdminTests(TestCase):

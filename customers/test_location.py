@@ -1,12 +1,13 @@
 from datetime import timedelta
+
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from customers.models import ServiceRequest
+from customers.models import Review, ServiceRequest
 from services.models import Category, ServiceListing
 from servicers.models import ProviderProfile
-from taskmates.location import calculate_distance, coordinates
+from kaamsathi.location import calculate_distance, coordinates
 from users.models import User
 
 
@@ -42,10 +43,30 @@ class LocationTests(TestCase):
     def test_distance_and_validation(self):
         self.assertEqual(calculate_distance(0, 0, 0, 1), 111.19)
         self.assertEqual(calculate_distance(0, 0, 0, 0), 0)
-        for x, y in [(91, 0), (0, -181), ('NaN', 0), (0, 'Infinity'), ('', 1)]:
-            with self.assertRaises(ValueError):
-                coordinates(x, y)
-            self.assertEqual(self.locate(latitude=x, longitude=y).status_code, 400)
+        for lat, lon in [(91, 0), (0, -181), ('NaN', 0), (0, 'Infinity'), ('', 1)]:
+            with self.subTest(latitude=lat, longitude=lon):
+                with self.assertRaises(ValueError):
+                    coordinates(lat, lon)
+                self.assertEqual(self.locate(latitude=lat, longitude=lon).status_code, 400)
+
+    def test_rating_sort_includes_other_services_and_keeps_unrated_providers(self):
+        far, unrated, near = self.providers
+        other = ServiceListing.objects.create(category=self.service.category, name='Other service')
+        for provider, service, rating in [(near, self.service, 3), (near, other, 5), (far, self.service, 5)]:
+            job = ServiceRequest.objects.create(
+                customer=self.customer, servicer=provider, service=service,
+                scheduled_date=timezone.now(), status='COMPLETED', address='Test address',
+            )
+            Review.objects.create(service_request=job, rating=rating)
+
+        response = self.client.get(self.url, {'sort': 'rating'})
+        self.assertEqual(
+            [(p.user_id, p.average_rating, p.review_count) for p in response.context['providers']],
+            [(far.pk, 5, 1), (near.pk, 4, 2), (unrated.pk, None, 0)],
+        )
+        detail = self.client.get(reverse('provider_detail', args=self.args))
+        profile = detail.context['profile']
+        self.assertEqual((profile.average_rating, profile.review_count), (4, 2))
 
     def test_session_sort_filter_and_approximation(self):
         self.assertContains(self.client.get(self.url), 'Use My Current Location')

@@ -1,27 +1,27 @@
 import json
 from datetime import datetime
-from django.utils import timezone
-from django.http import Http404, HttpResponseBadRequest, JsonResponse
-from django.db import transaction
-from django.views.decorators.cache import never_cache
-from django.urls import reverse
 
-from django.shortcuts import render, get_object_or_404, redirect
-from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.db.models import Avg, Count
+from django.http import Http404, HttpResponseBadRequest, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from taskmates.location import (
+from notifications.models import Notification
+from services.models import ServiceListing
+from servicers.models import ProviderProfile, ProviderServiceDocument
+from kaamsathi.location import (
     browsing_location, calculate_distance, coordinates, location_data,
     point, provider_marker, save_location,
 )
-from customers.forms import CustomerProfileForm
-from services.models import Category, ServiceListing
-from customers.models import ServiceRequest, ServiceRequestPhoto, Review, Payment
-from django.db.models import Avg, Count
-from servicers.models import ProviderProfile, ProviderServiceDocument
-from notifications.models import Notification
 
+from .forms import CustomerProfileForm
+from .models import Payment, Review, ServiceRequest, ServiceRequestPhoto
 
 
 def get_valid_appointment_date(value):
@@ -45,7 +45,9 @@ def get_valid_appointment_date(value):
     except (ValueError, TypeError):
         return None
 
+
 def verified_provider_profiles_for_service(service):
+    # The approved document must belong to the requested service, not just the provider.
     return ProviderProfile.objects.filter(
         application_status=ProviderProfile.ApplicationStatus.APPROVED,
         offered_services=service,
@@ -55,6 +57,24 @@ def verified_provider_profiles_for_service(service):
         user__is_blocked=False,
         user__is_active=True,
     ).distinct()
+
+
+def _providers_with_ratings(service):
+    # Eligibility is service-specific, but reviews cover all of a provider's jobs.
+    return verified_provider_profiles_for_service(service).select_related('user').annotate(
+        average_rating=Avg('user__jobs_assigned__review__rating'),
+        review_count=Count('user__jobs_assigned__review'),
+    )
+
+
+def _booking_target(service_id, provider_id):
+    # Recheck eligibility on POST in case approval changed while the form was open.
+    service = get_object_or_404(ServiceListing, pk=service_id, is_active=True)
+    profile = get_object_or_404(
+        verified_provider_profiles_for_service(service).select_related('user'),
+        user_id=provider_id,
+    )
+    return service, profile
 
 
 @login_required
@@ -227,13 +247,8 @@ def provider_list(request, service_id):
     if request.user.role != 'CUSTOMER':
         return redirect('home')
 
-    service = get_object_or_404(
-        ServiceListing,
-        id=service_id,
-        is_active=True
-    )
-
-    providers = verified_provider_profiles_for_service(service).select_related('user')
+    service = get_object_or_404(ServiceListing, pk=service_id, is_active=True)
+    providers = _providers_with_ratings(service)
 
     location = browsing_location(request)
     origin = location['point']
@@ -241,16 +256,6 @@ def provider_list(request, service_id):
     radius = request.GET.get('radius')
     radius = int(radius) if origin and radius in ('1', '3', '5', '10') else None
     for profile in providers:
-        review_data = Review.objects.filter(
-            service_request__servicer=profile.user
-        ).aggregate(
-            average_rating=Avg('rating'),
-            review_count=Count('id')
-        )
-
-        profile.average_rating = review_data['average_rating']
-        profile.review_count = review_data['review_count']
-
         marker = provider_marker(profile, service, origin)
         profile.has_pin = bool(marker)
         if marker and (not radius or profile.distance_km <= radius):
@@ -301,18 +306,8 @@ def provider_detail(request, service_id, provider_id):
     if request.user.role != 'CUSTOMER':
         return redirect('home')
 
-    service = get_object_or_404(
-        ServiceListing,
-        id=service_id,
-        is_active=True
-    )
-
-    profile = get_object_or_404(
-        verified_provider_profiles_for_service(service).select_related('user').prefetch_related(
-            'offered_services',
-        ),
-        user_id=provider_id,
-    )
+    service = get_object_or_404(ServiceListing, pk=service_id, is_active=True)
+    profile = get_object_or_404(_providers_with_ratings(service), user_id=provider_id)
 
     reviews = Review.objects.filter(
         service_request__servicer=profile.user
@@ -320,13 +315,6 @@ def provider_detail(request, service_id, provider_id):
         'service_request__customer'
     ).order_by('-created_at')
 
-    review_data = reviews.aggregate(
-        average_rating=Avg('rating'),
-        review_count=Count('id')
-    )
-
-    profile.average_rating = review_data['average_rating']
-    profile.review_count = review_data['review_count']
     profile.approved_services = profile.offered_services.filter(
         provider_documents__provider=profile,
         provider_documents__status=ProviderServiceDocument.Status.APPROVED,
@@ -351,16 +339,7 @@ def provider_booking_form(request, service_id, provider_id):
     if request.user.role != 'CUSTOMER':
         return redirect('home')
 
-    service = get_object_or_404(
-        ServiceListing,
-        id=service_id,
-        is_active=True
-    )
-
-    profile = get_object_or_404(
-        verified_provider_profiles_for_service(service).select_related('user'),
-        user_id=provider_id,
-    )
+    service, profile = _booking_target(service_id, provider_id)
 
     return render(
         request,
@@ -386,17 +365,8 @@ def book_service(request, service_id, provider_id):
     if appointment_date is None:
         return redirect('provider_booking_form', service_id=service_id, provider_id=provider_id)
 
-    service = get_object_or_404(
-        ServiceListing,
-        id=service_id,
-        is_active=True
-    )
-
-    provider_profile = get_object_or_404(
-        verified_provider_profiles_for_service(service),
-        user_id=provider_id,
-    )
-    # Check provider working availability
+    service, provider_profile = _booking_target(service_id, provider_id)
+    # Working days and hours use local time, even when the submitted value has an offset.
     local_appointment = timezone.localtime(appointment_date)
 
     appointment_day = local_appointment.strftime('%A')
@@ -443,7 +413,6 @@ def book_service(request, service_id, provider_id):
             provider_id=provider_id
         )
 
-    # Prevent double booking
     existing_booking = ServiceRequest.objects.filter(
         servicer=provider_profile.user,
         scheduled_date=appointment_date,
@@ -460,6 +429,7 @@ def book_service(request, service_id, provider_id):
             service_id=service_id,
             provider_id=provider_id
         )
+    # Ignore submitted coordinates unless the customer opted in for this booking.
     share = request.POST.get('share_booking_location') == 'on'
     latitude = longitude = None
     if share:
@@ -567,6 +537,8 @@ def booking_bill(request, request_id):
 def pay_booking(request, request_id):
     if request.user.role != 'CUSTOMER' or request.user.is_blocked:
         raise Http404
+    # Lock the booking before checking payment state. A second confirmation
+    # must return the first bill without sending either notification again.
     job = get_object_or_404(
         ServiceRequest.objects.select_for_update(), pk=request_id,
         customer=request.user, status='COMPLETED', quote_amount__gt=0,

@@ -452,7 +452,7 @@ class Command(BaseCommand):
             with NamedTemporaryFile(
                 mode='w',
                 encoding='utf-8',
-                prefix='taskmate-before-demo-seed-',
+                prefix='kaamsathi-before-demo-seed-',
                 suffix='.json.tmp',
                 dir=backup_dir,
                 delete=False,

@@ -1,18 +1,12 @@
-
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
 
 from .models import User
 
 
-class CustomUserCreationForm(UserCreationForm):
-    role = forms.ChoiceField(
-        choices=tuple(
-            choice for choice in User.ROLE_CHOICES
-            if choice[0] != 'ADMIN'
-        )
-    )
-    phone_number = forms.RegexField(
+def phone_number_field(*, required):
+    return forms.RegexField(
+        required=required,
         regex=r'\A[0-9]{10}\Z',
         min_length=10,
         max_length=10,
@@ -31,6 +25,16 @@ class CustomUserCreationForm(UserCreationForm):
         }),
         label='Phone number',
     )
+
+
+class CustomUserCreationForm(UserCreationForm):
+    role = forms.ChoiceField(
+        choices=tuple(
+            choice for choice in User.ROLE_CHOICES
+            if choice[0] != 'ADMIN'
+        )
+    )
+    phone_number = phone_number_field(required=True)
 
     class Meta(UserCreationForm.Meta):
         model = User

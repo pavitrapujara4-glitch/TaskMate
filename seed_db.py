@@ -2,7 +2,7 @@
 import os
 import django
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'taskmates.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'kaamsathi.settings')
 django.setup()
 
 from services.models import Category, ServiceListing

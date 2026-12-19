@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% if payment %}Bill KS-{{ payment.pk }}{% else %}Bill summary{% endif %} · Kaam Sathi</title>
+<title>{% if payment %}Bill KS-{{ payment.pk }}{% else %}Bill summary{% endif %} · KaamSathi</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f2f6f4;color:#173a33;font:16px/1.55 system-ui,sans-serif}
@@ -23,7 +23,7 @@ a{color:#136b55}footer{margin-top:20px}.badge{background:#e8f6ee;border-radius:2
 <body>
 <main>
 <article>
-<header>Kaam Sathi <span class="badge">{% if payment %}Paid · {{ payment.get_method_display }}{% else %}Cash payment due{% endif %}</span></header>
+<header>KaamSathi <span class="badge">{% if payment %}Paid · {{ payment.get_method_display }}{% else %}Cash payment due{% endif %}</span></header>
 <h1>{% if payment %}Bill KS-{{ payment.pk }}{% else %}Bill summary{% endif %}</h1>
 <p>Booking #{{ job.pk }} · Appointment {{ details.appointment }}</p>
 {% for message in messages %}<p role="alert">{{ message }}</p>{% endfor %}

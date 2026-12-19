@@ -157,6 +157,9 @@ class ProviderApplicationWorkflowTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
 
+        self.assertNotContains(response, 'Business details')
+        self.assertNotContains(response, 'name="company_name"')
+
     def test_application_list_defaults_to_pending_and_summarizes_submissions(self):
         administrator = User.objects.create_superuser(
             username='application-list-admin',
@@ -202,6 +205,7 @@ class ProviderApplicationWorkflowTests(TestCase):
         self.assertContains(response, 'Accept')
         self.assertContains(response, 'Reject')
         self.assertContains(response, 'Give Feedback / Request Changes')
+        self.assertNotContains(response, '<dt>Business</dt>')
         self.assertContains(response, 'View full application and documents')
         self.assertContains(response, '<iframe src=')
         self.assertContains(response, '<img src="{}'.format(reverse(
@@ -444,14 +448,16 @@ class ProviderApplicationWorkflowTests(TestCase):
             'offered_services',
             'city',
             'profile_photo',
-            'company_name',
         }.issubset(form.fields))
         self.assertNotIn('years_experience', form.fields)
         self.assertNotIn('working_days', form.fields)
+        self.assertNotIn('company_name', form.fields)
         self.assertNotIn('company_address', form.fields)
         self.assertNotIn('identity_document', form.fields)
 
         response = self.client.get(reverse('edit_provider_profile'))
+        self.assertNotContains(response, 'Business name')
+        self.assertNotContains(self.client.get(reverse('provider_profile')), 'Business information')
         self.assertContains(response, 'Add a service')
         self.assertContains(response, 'Selected services')
         self.assertContains(response, 'Submit for Verification')
@@ -928,6 +934,29 @@ class CashCollectionConfirmationTests(TestCase):
         job.service.name = 'Changed after payment'
         job.service.save()
         self.assertContains(self.client.get(bill), 'COD test service')
+
+    def test_rejected_quote_cannot_be_completed_or_paid(self):
+        job = ServiceRequest.objects.create(
+            customer=self.customer, servicer=self.provider, service=self.service_request.service,
+            status='QUOTED', quote_amount=Decimal('375.00'),
+            scheduled_date=timezone.now() + timedelta(days=2), address='Second job',
+        )
+        self.client.force_login(self.customer)
+        reject = reverse('reject_quote', args=[job.pk])
+        self.assertRedirects(self.client.post(reject), reverse('customer_dashboard'))
+        job.refresh_from_db()
+        self.assertEqual(job.status, 'REJECTED')
+        self.assertEqual(self.client.post(reject).status_code, 404)
+        self.assertEqual(Notification.objects.filter(
+            recipient=self.provider, title='Quotation Rejected',
+        ).count(), 1)
+        self.assertEqual(self.client.post(reverse('accept_quote', args=[job.pk])).status_code, 404)
+        self.assertEqual(self.client.post(
+            reverse('pay_booking', args=[job.pk]), {'payment_method': 'CASH'},
+        ).status_code, 404)
+        self.client.force_login(self.provider)
+        self.assertEqual(self.client.post(reverse('complete_job', args=[job.pk])).status_code, 404)
+        self.assertFalse(job.payments.exists())
 
     def test_repeat_booking_gets_own_quote_before_payment(self):
         job = ServiceRequest.objects.create(

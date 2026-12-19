@@ -87,7 +87,6 @@ class ProviderProfileAdmin(admin.ModelAdmin):
         'user',
         'application_status',
         'professional_title',
-        'company_name',
         'application_submitted_at',
     )
     list_filter = ('application_status',)
@@ -95,8 +94,6 @@ class ProviderProfileAdmin(admin.ModelAdmin):
         'user__username',
         'user__email',
         'professional_title',
-        'company_name',
-        'company_email',
     )
     ordering = ('-application_submitted_at', 'user__username')
     filter_horizontal = ('offered_services',)
@@ -117,18 +114,6 @@ class ProviderProfileAdmin(admin.ModelAdmin):
                 'city',
                 'profile_photo',
                 'offered_services',
-            ),
-        }),
-        ('Business details', {
-            'fields': (
-                'company_name',
-                'business_registration_number',
-                'company_address',
-                'company_email',
-                'company_phone_number',
-                'company_website',
-                'company_description',
-                'company_logo',
             ),
         }),
         ('Application review', {
